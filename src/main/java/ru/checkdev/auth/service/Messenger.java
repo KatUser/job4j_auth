@@ -1,6 +1,7 @@
 package ru.checkdev.auth.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import ru.checkdev.auth.domain.Notify;
@@ -26,24 +27,24 @@ public class Messenger {
         this.access = access;
     }
 
-
+    @CircuitBreaker(name = "authServiceCb", fallbackMethod = "fallbackForMessenger")
     public void send(Notify notify) {
-        this.scheduler.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    new OAuthCall().doPost(
-                            null,
-                            String.format("%s/template/queue?access=%s", urlNotify, access),
-                            new ObjectMapper().writeValueAsString(notify)
-                    );
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
+        this.scheduler.execute(() -> {
+            try {
+                new OAuthCall().doPost(
+                        null,
+                        String.format("%s/template/queue?access=%s", urlNotify, access),
+                        new ObjectMapper().writeValueAsString(notify)
+                );
+            } catch (Exception e) {
+                e.printStackTrace();
             }
         });
     }
 
+    public String fallbackForMessenger(Throwable t) {
+        return "Не удалось вызвать внешний сервис. Ошибка: " + t.getMessage();
+    }
 
     @PreDestroy
     public void close() {
